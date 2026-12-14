@@ -3,25 +3,38 @@
  * Handles stock analysis workflow: fetch data -> ML prediction -> display results
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Header from "@/components/Header";
+import TickerTape from "@/components/TickerTape";
 import StockInput from "@/components/StockInput";
 import PriceChart from "@/components/PriceChart";
 import PredictionPanel from "@/components/PredictionPanel";
 import PerformanceMetrics from "@/components/PerformanceMetrics";
-import { toast } from "@/components/ui/use-toast";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import Method from "@/components/Method";
 import { AlertCircle } from "lucide-react";
-import { fetchStockHistory, timeframeToPeriod } from "@/services/stock-data.service";
-import { predictStock } from "@/services/ml.service";
+import { PRICE_MODE, fetchStockHistory, timeframeToPeriod } from "@/services/stock-data.service";
+import { findSnapshotTicker, formatSnapshotDate } from "@/services/price-snapshot";
+import { forecast } from "@/services/forecast.service";
 import { calculatePerformanceMetrics } from "@/utils/performance-metrics";
+import { useSnapshot } from "@/hooks/use-snapshot";
 import type { AnalysisData, StockDataPoint } from "@/types";
+
+type Stage = { step: "prices" } | { step: "training"; days: number };
 
 const Index = () => {
   const [selectedStock, setSelectedStock] = useState<string>("");
-  const [loading, setLoading] = useState(false);
+  const [timeframe, setTimeframe] = useState<string>("");
+  const [stage, setStage] = useState<Stage | null>(null);
   const [analysisData, setAnalysisData] = useState<AnalysisData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { data: snapshot } = useSnapshot();
+  const resultsRef = useRef<HTMLElement>(null);
+  const loading = stage !== null;
+
+  // Bring the report into view once it's ready, since the form sits above the fold
+  useEffect(() => {
+    if (analysisData) resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [analysisData]);
 
   /**
    * Generate buy/sell signals based on technical analysis
@@ -30,18 +43,18 @@ const Index = () => {
   const generateSignals = (priceData: StockDataPoint[]): Array<'buy' | 'sell' | undefined> => {
     const signals: Array<'buy' | 'sell' | undefined> = [];
     const prices = priceData.map(d => d.price);
-    
+
     // Calculate signals for each data point
     for (let i = 5; i < prices.length; i++) {
       const recent5 = prices.slice(i - 5, i);
       const sma5 = recent5.reduce((a, b) => a + b, 0) / 5; // 5-day moving average
       const currentPrice = prices[i];
       const previousPrice = prices[i - 1];
-      
+
       // Buy signal: price crosses above SMA5 with 2% threshold
       if (currentPrice > sma5 * 1.02 && previousPrice <= sma5 * 1.02) {
         signals[i] = 'buy';
-      } 
+      }
       // Sell signal: price crosses below SMA5 with 2% threshold
       else if (currentPrice < sma5 * 0.98 && previousPrice >= sma5 * 0.98) {
         signals[i] = 'sell';
@@ -49,27 +62,19 @@ const Index = () => {
         signals[i] = undefined;
       }
     }
-    
+
     return signals;
   };
 
   /**
    * Main analysis handler: fetches data and runs ML prediction
    */
-  const handleAnalyze = async (ticker: string, timeframe: string) => {
-    setLoading(true);
-    setSelectedStock(ticker);
+  const handleAnalyze = async (ticker: string, range: string) => {
+    setStage({ step: "prices" });
     setError(null);
-    
-    try {
-      const period = timeframeToPeriod(timeframe);
-      
-      toast({
-        title: "Fetching Stock Data",
-        description: `Loading historical data for ${ticker}...`,
-      });
 
-      const historicalData = await fetchStockHistory(ticker, period);
+    try {
+      const historicalData = await fetchStockHistory(ticker, timeframeToPeriod(range));
 
       // Validate we have data
       if (historicalData.length === 0) {
@@ -86,13 +91,8 @@ const Index = () => {
         throw new Error("Insufficient historical data. Please select a longer timeframe.");
       }
 
-      // Run ML prediction (ensemble of multiple models)
-      toast({
-        title: "Training ML Model",
-        description: "Analyzing data with machine learning...",
-      });
-
-      const prediction = await predictStock(prices, volumes, currentPrice);
+      setStage({ step: "training", days: prices.length });
+      const prediction = await forecast({ prices, volumes, currentPrice });
 
       // Generate trading signals for chart visualization
       const signals = generateSignals(historicalData);
@@ -105,21 +105,12 @@ const Index = () => {
         volume: dataPoint.volume,
       }));
 
-      // Calculate performance metrics from historical price data
-      const metrics = calculatePerformanceMetrics(prices);
-
-      // Store analysis results
+      setSelectedStock(ticker);
+      setTimeframe(range);
       setAnalysisData({
         priceData,
         prediction,
-        metrics,
-      });
-
-      toast({
-        title: "ML Analysis Complete",
-        description: prediction.method === 'ensemble'
-          ? `Trained 3 models on ${ticker} and scored them on held-out recent days`
-          : `Not enough history to train models for ${ticker}; showing a rule-based indicator score`,
+        metrics: calculatePerformanceMetrics(prices),
       });
     } catch (error) {
       console.error("Analysis error:", error);
@@ -127,117 +118,139 @@ const Index = () => {
       setError(errorMessage);
       setAnalysisData(null);
     } finally {
-      setLoading(false);
+      setStage(null);
     }
   };
 
+  const name = snapshot && selectedStock ? findSnapshotTicker(snapshot, selectedStock)?.name : undefined;
+  const points = analysisData?.priceData ?? [];
+  const last = points[points.length - 1]?.price ?? 0;
+  const previous = points[points.length - 2]?.price ?? last;
+  const change = last - previous;
+  const changePct = previous ? (change / previous) * 100 : 0;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-card">
-      {/* Background Glow Effect */}
-      <div className="fixed inset-0 bg-gradient-glow pointer-events-none" />
-      
-      <div className="relative">
-        <Header />
-        
-        <main className="container mx-auto px-6 py-8">
-          <div className="space-y-8">
-            {/* Stock Input Section */}
-            <div className="max-w-md mx-auto">
-              <StockInput onAnalyze={handleAnalyze} loading={loading} />
+    <div className="min-h-screen">
+      {snapshot && <TickerTape tickers={snapshot.tickers} />}
+      <Header />
+
+      <main>
+        {/* Hero and form */}
+        <section className="border-b border-ink/80">
+          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:px-8 sm:py-16 lg:grid-cols-[1.25fr_1fr] lg:gap-16">
+            <div className="space-y-8">
+              <div className="space-y-5">
+                <p className="eyebrow">A learning project · not financial advice</p>
+                <h1 className="font-serif text-[44px] leading-[0.95] tracking-tight sm:text-6xl lg:text-7xl">
+                  Tomorrow's move, called by <span className="marked italic">three models</span> trained in your tab.
+                </h1>
+                <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">
+                  Pick a stock. Flux trains a neural network, a time series net and a ridge regression on its price
+                  history with TensorFlow.js, tests them on the most recent days they never saw, then calls the next
+                  session up or down.
+                </p>
+              </div>
+              <StockInput onAnalyze={handleAnalyze} loading={loading} mode={PRICE_MODE} snapshot={snapshot} />
             </div>
 
-            {error && !loading && (
-              <Alert variant="destructive" className="max-w-2xl mx-auto">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Analysis failed</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-
-            {/* Analysis Results */}
-            {analysisData && selectedStock && (
-              <div className="space-y-8">
-                {/* Price Chart and Prediction Panel */}
-                <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-                  <div className="xl:col-span-2">
-                    <PriceChart 
-                      ticker={selectedStock} 
-                      data={analysisData.priceData} 
-                    />
-                  </div>
-                  <div>
-                    <PredictionPanel 
-                      ticker={selectedStock}
-                      prediction={analysisData.prediction}
-                    />
-                  </div>
-                </div>
-
-                {/* Performance Metrics */}
-                <div>
-                  <PerformanceMetrics
-                    metrics={analysisData.metrics}
-                    prediction={analysisData.prediction}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Welcome Message for First-time Users */}
-            {!analysisData && !loading && !error && (
-              <div className="text-center py-16 space-y-6">
-                <div className="space-y-4">
-                  <h2 className="text-4xl font-bold tracking-tight">
-                    AI-Powered Stock Analysis
-                  </h2>
-                  <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-                    Get machine learning predictions using TensorFlow.js, daily stock data from Nasdaq and Yahoo Finance,
-                    and comprehensive technical analysis with advanced risk metrics.
-                  </p>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl mx-auto mt-12">
-                  <div className="p-6 rounded-xl bg-card/50 border border-border/50 backdrop-blur-sm">
-                    <div className="w-12 h-12 bg-primary/20 rounded-lg flex items-center justify-center mx-auto mb-4">
-                      <svg className="w-6 h-6 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                      </svg>
-                    </div>
-                    <h3 className="text-lg font-semibold mb-2">Live Market Data</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Daily price history from Nasdaq, with Yahoo Finance as a fallback. No API key needed
-                    </p>
-                  </div>
-                  
-                  <div className="p-6 rounded-xl bg-card/50 border border-border/50 backdrop-blur-sm">
-                    <div className="w-12 h-12 bg-bullish/20 rounded-lg flex items-center justify-center mx-auto mb-4">
-                      <svg className="w-6 h-6 text-bullish" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                      </svg>
-                    </div>
-                    <h3 className="text-lg font-semibold mb-2">Ensemble ML Models</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Neural network, time series and ridge regression models trained in your browser and scored on held-out recent days
-                    </p>
-                  </div>
-                  
-                  <div className="p-6 rounded-xl bg-card/50 border border-border/50 backdrop-blur-sm">
-                    <div className="w-12 h-12 bg-bearish/20 rounded-lg flex items-center justify-center mx-auto mb-4">
-                      <svg className="w-6 h-6 text-bearish" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <h3 className="text-lg font-semibold mb-2">Advanced Metrics</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Technical indicators (RSI, MACD, SMA) with Sharpe ratio, CAGR, and drawdown analysis
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+            <Method />
           </div>
-        </main>
-      </div>
+        </section>
+
+        {/* Status, error and report */}
+        <section ref={resultsRef} className="mx-auto max-w-6xl scroll-mt-4 px-5 py-10 sm:px-8 sm:py-14">
+          {stage && (
+            <div className="flex items-center gap-3 border border-ink bg-card px-5 py-4" role="status">
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-ink border-r-transparent" />
+              <p className="text-sm">
+                {stage.step === "prices"
+                  ? PRICE_MODE === "snapshot" ? "Reading prices from the snapshot…" : "Fetching live prices…"
+                  : `Training three models on ${stage.days} days of prices, in this tab…`}
+              </p>
+            </div>
+          )}
+
+          {error && !loading && (
+            <div className="flex gap-3 border border-bearish bg-card px-5 py-4" role="alert">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-bearish" />
+              <div>
+                <p className="font-medium">Analysis failed</p>
+                <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+              </div>
+            </div>
+          )}
+
+          {analysisData && !loading && (
+            <article className="space-y-12">
+              <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-ink pb-4">
+                <div>
+                  <p className="eyebrow">
+                    {timeframe} · {points.length} trading days · {points[0]?.date} to {points[points.length - 1]?.date}
+                  </p>
+                  <h2 className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                    <span className="font-mono text-4xl font-semibold tracking-tight">{selectedStock}</span>
+                    {name && <span className="font-serif text-3xl italic text-muted-foreground">{name}</span>}
+                  </h2>
+                </div>
+                <div className="sm:text-right">
+                  <div className="font-mono text-3xl font-medium tabular">${last.toFixed(2)}</div>
+                  <div className={`font-mono text-sm tabular ${change >= 0 ? "text-bullish" : "text-bearish"}`}>
+                    {change >= 0 ? "+" : ""}{change.toFixed(2)} ({change >= 0 ? "+" : ""}{changePct.toFixed(2)}%) last session
+                  </div>
+                </div>
+              </header>
+
+              <div className="grid gap-10 lg:grid-cols-[1fr_22rem] lg:gap-14">
+                <PriceChart data={analysisData.priceData} />
+                <PredictionPanel prediction={analysisData.prediction} />
+              </div>
+
+              <PerformanceMetrics metrics={analysisData.metrics} prediction={analysisData.prediction} />
+            </article>
+          )}
+
+          {!analysisData && !loading && !error && (
+            <p className="text-center font-serif text-2xl italic text-muted-foreground">
+              Pick a ticker above. A 1Y run trains in a few seconds.
+            </p>
+          )}
+        </section>
+
+        <section id="limits" className="border-t border-ink/80 bg-card/60">
+          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:px-8 lg:grid-cols-[1fr_2fr] lg:gap-16">
+            <h2 className="font-serif text-4xl leading-none">Read this before trusting a call</h2>
+            <ul className="grid gap-x-10 gap-y-4 text-sm leading-relaxed text-muted-foreground sm:grid-cols-2">
+              <li>
+                <span className="font-medium text-foreground">The holdout is small.</span> About 46 days on 1Y and 21
+                on 6M. Expect results near the always-up baseline; a few points either way is noise, not skill.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">The forecast uses the scored models,</span> so they
+                trained on the oldest 80% of the period, not the most recent days.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">The blend weights are fixed by hand</span> (50/30/20),
+                not tuned on data.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">
+                  {PRICE_MODE === "snapshot" ? "Prices are a snapshot." : "Prices are live."}
+                </span>{" "}
+                {PRICE_MODE === "snapshot"
+                  ? `This site has no server, so it ships daily prices for ${snapshot?.tickers.length ?? "a set of"} tickers through ${snapshot ? formatSnapshotDate(snapshot.asOf) : "the last refresh"}. Run Flux locally to forecast any ticker on live data.`
+                  : "The dev server proxies Nasdaq, with Yahoo Finance as a fallback, so any ticker they serve works."}
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-ink/80">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <p>Flux is a learning project, not financial advice. Nothing here is a recommendation to buy or sell.</p>
+          <p className="font-mono">React · TensorFlow.js · Recharts · MIT</p>
+        </div>
+      </footer>
     </div>
   );
 };

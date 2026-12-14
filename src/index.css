@@ -2,136 +2,64 @@
 @tailwind components;
 @tailwind utilities;
 
-/* flux - Professional Trading Platform Design System 
+/* flux - a research note on warm paper: ink type, hairline rules, green and vermilion for direction.
 All colors MUST be HSL.
 */
 
 @layer base {
   :root {
-    /* Dark professional theme */
-    --background: 222 47% 4%;
-    --foreground: 210 40% 98%;
+    --paper: 40 33% 92%;
+    --ink: 36 21% 7%;
+    --rule: 38 22% 80%;
+    /* Ochre highlighter for brand marks and focus */
+    --marker: 39 66% 55%;
 
-    --card: 224 27% 8%;
-    --card-foreground: 210 40% 98%;
+    --background: var(--paper);
+    --foreground: var(--ink);
 
-    --popover: 224 27% 8%;
-    --popover-foreground: 210 40% 98%;
+    --card: 42 45% 96%;
+    --card-foreground: var(--ink);
 
-    /* Blue primary for neutral actions */
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 4%;
+    --popover: 42 45% 96%;
+    --popover-foreground: var(--ink);
 
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --primary: var(--ink);
+    --primary-foreground: var(--paper);
 
-    --muted: 215 28% 17%;
-    --muted-foreground: 217 10% 65%;
+    --secondary: 39 26% 86%;
+    --secondary-foreground: var(--ink);
 
-    --accent: 217 33% 17%;
-    --accent-foreground: 210 40% 98%;
+    --muted: 39 26% 86%;
+    --muted-foreground: 34 9% 36%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
+    --accent: 39 26% 86%;
+    --accent-foreground: var(--ink);
 
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 217 91% 60%;
+    --destructive: 8 64% 44%;
+    --destructive-foreground: 42 45% 96%;
 
-    /* Trading specific colors */
-    --bullish: 142 76% 36%;
-    --bullish-foreground: 210 40% 98%;
-    --bearish: 0 84% 60%;
-    --bearish-foreground: 210 40% 98%;
-    --neutral: 215 28% 50%;
-    --neutral-foreground: 210 40% 98%;
+    --border: var(--rule);
+    --input: 37 18% 70%;
+    --ring: var(--marker);
 
-    /* Gradients */
-    --gradient-primary: linear-gradient(135deg, hsl(217 91% 60%), hsl(217 91% 70%));
-    --gradient-bullish: linear-gradient(135deg, hsl(142 76% 36%), hsl(142 76% 46%));
-    --gradient-bearish: linear-gradient(135deg, hsl(0 84% 60%), hsl(0 84% 70%));
-    --gradient-surface: linear-gradient(135deg, hsl(224 27% 8%), hsl(217 33% 17%));
-    --gradient-glow: radial-gradient(circle at 50% 0%, hsl(217 91% 60% / 0.15), transparent 70%);
+    /* Direction colors */
+    --bullish: 154 62% 27%;
+    --bullish-foreground: 42 45% 96%;
+    --bearish: 8 64% 46%;
+    --bearish-foreground: 42 45% 96%;
+    --neutral: 36 12% 45%;
+    --neutral-foreground: 42 45% 96%;
 
-    /* Shadows */
-    --shadow-glow: 0 0 20px hsl(217 91% 60% / 0.3);
-    --shadow-card: 0 4px 20px hsl(222 47% 2% / 0.5);
-    --shadow-elevation: 0 10px 40px hsl(222 47% 2% / 0.6);
-
-    --radius: 0.75rem;
+    --radius: 0.375rem;
 
     --sidebar-background: 0 0% 98%;
-
     --sidebar-foreground: 240 5.3% 26.1%;
-
     --sidebar-primary: 240 5.9% 10%;
-
     --sidebar-primary-foreground: 0 0% 98%;
-
     --sidebar-accent: 240 4.8% 95.9%;
-
     --sidebar-accent-foreground: 240 5.9% 10%;
-
     --sidebar-border: 220 13% 91%;
-
     --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-}
-
-/* Additional utility classes for flux */
-@layer components {
-  .bg-gradient-glow {
-    background: var(--gradient-glow);
-  }
-  
-  .shadow-glow {
-    box-shadow: var(--shadow-glow);
-  }
-  
-  .shadow-card {
-    box-shadow: var(--shadow-card);
-  }
-  
-  .shadow-elevation {
-    box-shadow: var(--shadow-elevation);
   }
 }
 
@@ -141,6 +69,32 @@ All colors MUST be HSL.
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "ss02";
+  }
+
+  ::selection {
+    background: hsl(var(--marker) / 0.45);
+  }
+}
+
+@layer components {
+  /* Highlighter stroke under a word, as if marked up in a printed note */
+  .marked {
+    background-image: linear-gradient(transparent 58%, hsl(var(--marker) / 0.55) 58%, hsl(var(--marker) / 0.55) 88%, transparent 88%);
+  }
+
+  .eyebrow {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-tape {
+    animation: none;
   }
 }

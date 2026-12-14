@@ -1,11 +1,11 @@
 /**
  * Price Sources
  * Keyless daily price history endpoints and parsers for their responses.
- * Neither endpoint sends CORS headers, so the browser reaches them through
- * the Vite proxy (see vite.config.ts) or a public CORS proxy.
+ * Neither endpoint sends CORS headers, so the browser reaches them through the
+ * Vite dev proxy (see vite.config.ts), and scripts/snapshot.ts calls them directly.
  */
 
-import type { HistoryPeriod, StockDataPoint } from '@/types';
+import type { HistoryPeriod, PriceBar, StockDataPoint } from '@/types';
 import { nasdaqSymbol, yahooSymbol } from './ticker';
 
 /** Thrown when a source answers but says the ticker doesn't exist */
@@ -18,7 +18,7 @@ export interface PriceSource {
   proxyPrefix: string;
   /** Request paths to try in order; a not-found answer moves to the next one. Empty if the source can't serve the symbol */
   paths(symbol: string, period: HistoryPeriod): string[];
-  parse(body: unknown): StockDataPoint[];
+  parse(body: unknown): PriceBar[];
 }
 
 const PERIOD_MONTHS: Record<HistoryPeriod, number> = {
@@ -28,8 +28,29 @@ const PERIOD_MONTHS: Record<HistoryPeriod, number> = {
   '1y': 12,
 };
 
-function formatDate(date: Date): string {
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+function isoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** First ISO day a period covers when it ends on `end` */
+export function periodStart(period: HistoryPeriod, end: Date): string {
+  const from = new Date(end);
+  from.setMonth(from.getMonth() - PERIOD_MONTHS[period]);
+  return isoDate(from);
+}
+
+/** The chart and models work on display dates ("Dec 11") */
+export function toDataPoint(bar: PriceBar): StockDataPoint {
+  const [year, month, day] = bar.day.split('-').map(Number);
+  return {
+    date: new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    price: bar.close,
+    volume: bar.volume,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+  };
 }
 
 /** Nasdaq formats numbers for display: "$349.21", "40,906,860", "N/A" */
@@ -56,14 +77,11 @@ interface YahooResponse {
   chart?: {
     error?: { code: string; description?: string } | null;
     result?: {
+      meta?: { gmtoffset?: number };
       timestamp?: number[];
       indicators?: { quote?: Partial<Record<'open' | 'high' | 'low' | 'close' | 'volume', (number | null)[]>>[] };
     }[];
   };
-}
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
 
 export const nasdaq: PriceSource = {
@@ -74,9 +92,7 @@ export const nasdaq: PriceSource = {
     const nasdaqTicker = nasdaqSymbol(symbol);
     if (!nasdaqTicker) return [];
     const to = new Date();
-    const from = new Date(to);
-    from.setMonth(from.getMonth() - PERIOD_MONTHS[period]);
-    const query = `fromdate=${isoDate(from)}&todate=${isoDate(to)}&limit=400`;
+    const query = `fromdate=${periodStart(period, to)}&todate=${isoDate(to)}&limit=400`;
     const ticker = encodeURIComponent(nasdaqTicker);
     // ETFs live under a different asset class and 404 as stocks
     return ['stocks', 'etf'].map(
@@ -96,19 +112,17 @@ export const nasdaq: PriceSource = {
     // Rows are newest first with MM/DD/YYYY dates
     return rows
       .map((row) => {
-        const [month, day, year] = String(row.date).split('/').map(Number);
-        const close = parseDisplayNumber(row.close);
+        const [month, day, year] = String(row.date).split('/');
         return {
-          date: formatDate(new Date(year, month - 1, day)),
-          price: close,
-          volume: parseDisplayNumber(row.volume),
+          day: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
           open: parseDisplayNumber(row.open),
           high: parseDisplayNumber(row.high),
           low: parseDisplayNumber(row.low),
-          close,
+          close: parseDisplayNumber(row.close),
+          volume: parseDisplayNumber(row.volume),
         };
       })
-      .filter((point) => point.price > 0)
+      .filter((bar) => bar.close > 0)
       .reverse();
   },
 };
@@ -132,17 +146,22 @@ export const yahoo: PriceSource = {
 
     const timestamps: number[] = result.timestamp ?? [];
     const quote = result.indicators?.quote?.[0] ?? {};
+    // Timestamps are the session open in UTC; shifting by the exchange's offset keeps
+    // markets that open before midnight UTC (Sydney) on their own trading day
+    const offset = result.meta?.gmtoffset ?? 0;
     return timestamps
-      .map((timestamp, i) => ({
-        date: formatDate(new Date(timestamp * 1000)),
-        price: quote.close?.[i] || 0,
-        volume: quote.volume?.[i] || 0,
-        open: quote.open?.[i],
-        high: quote.high?.[i],
-        low: quote.low?.[i],
-        close: quote.close?.[i],
-      }))
-      .filter((point) => point.price > 0);
+      .map((timestamp, i) => {
+        const close = quote.close?.[i] || 0;
+        return {
+          day: isoDate(new Date((timestamp + offset) * 1000)),
+          open: quote.open?.[i] ?? close,
+          high: quote.high?.[i] ?? close,
+          low: quote.low?.[i] ?? close,
+          close,
+          volume: quote.volume?.[i] || 0,
+        };
+      })
+      .filter((bar) => bar.close > 0);
   },
 };
 

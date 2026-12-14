@@ -1,0 +1,125 @@
+{
+  "asOf": "2026-12-11",
+  "tickers": [
+    {
+      "symbol": "AAPL",
+      "name": "Apple",
+      "close": 338.65,
+      "change": -0.8142
+    },
+    {
+      "symbol": "MSFT",
+      "name": "Microsoft",
+      "close": 439.91,
+      "change": -0.3827
+    },
+    {
+      "symbol": "NVDA",
+      "name": "Nvidia",
+      "close": 127.53,
+      "change": 1.5609
+    },
+    {
+      "symbol": "GOOGL",
+      "name": "Alphabet",
+      "close": 268.85,
+      "change": -1.1508
+    },
+    {
+      "symbol": "AMZN",
+      "name": "Amazon",
+      "close": 252.39,
+      "change": 1.0004
+    },
+    {
+      "symbol": "META",
+      "name": "Meta Platforms",
+      "close": 687.34,
+      "change": 5.8521
+    },
+    {
+      "symbol": "TSLA",
+      "name": "Tesla",
+      "close": 349.17,
+      "change": 0.3737
+    },
+    {
+      "symbol": "NFLX",
+      "name": "Netflix",
+      "close": 61.89,
+      "change": 3.1672
+    },
+    {
+      "symbol": "AMD",
+      "name": "AMD",
+      "close": 420.28,
+      "change": 3.1489
+    },
+    {
+      "symbol": "BRK-B",
+      "name": "Berkshire Hathaway",
+      "close": 560.72,
+      "change": -0.5022
+    },
+    {
+      "symbol": "JPM",
+      "name": "JPMorgan Chase",
+      "close": 302.9,
+      "change": -0.0924
+    },
+    {
+      "symbol": "V",
+      "name": "Visa",
+      "close": 429.4,
+      "change": -0.2578
+    },
+    {
+      "symbol": "KO",
+      "name": "Coca-Cola",
+      "close": 94.18,
+      "change": -1.0506
+    },
+    {
+      "symbol": "DIS",
+      "name": "Disney",
+      "close": 131.7,
+      "change": -0.5362
+    },
+    {
+      "symbol": "COST",
+      "name": "Costco",
+      "close": 1048.88,
+      "change": -1.6355
+    },
+    {
+      "symbol": "XOM",
+      "name": "Exxon Mobil",
+      "close": 152.54,
+      "change": -5.2605
+    },
+    {
+      "symbol": "SPY",
+      "name": "S&P 500 ETF",
+      "close": 705.29,
+      "change": 0.2544
+    },
+    {
+      "symbol": "QQQ",
+      "name": "Nasdaq-100 ETF",
+      "close": 640.57,
+      "change": 1.2599
+    },
+    {
+      "symbol": "SHOP.TO",
+      "name": "Shopify (TSX)",
+      "close": 231.45,
+      "change": 9.7388
+    },
+    {
+      "symbol": "RY.TO",
+      "name": "Royal Bank of Canada",
+      "close": 262.36,
+      "change": 0.3711
+    }
+  ]
+}

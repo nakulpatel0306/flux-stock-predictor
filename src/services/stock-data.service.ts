@@ -1,29 +1,24 @@
 /**
  * Stock Data Service
- * Fetches daily price history, falling back across sources and transports:
- * each source is tried through the local Vite proxy first, then public CORS proxies
+ * Fetches daily price history. The dev server proxies live requests to the sources,
+ * falling back from Nasdaq to Yahoo; a production build has no proxy, so it reads
+ * the price snapshot that ships with it.
  */
 
-import type { HistoryPeriod, StockDataPoint } from '@/types';
-import { PRICE_SOURCES, SymbolNotFoundError, type PriceSource } from './price-sources';
+import type { HistoryPeriod, PriceBar, StockDataPoint } from '@/types';
+import { PRICE_SOURCES, SymbolNotFoundError, periodStart, toDataPoint, type PriceSource } from './price-sources';
+import { findSnapshotTicker, formatSnapshotDate, loadSnapshotBars, loadSnapshotManifest } from './price-snapshot';
 import { TICKER_HINT, normalizeTicker } from './ticker';
 
 const REQUEST_TIMEOUT_MS = 8000;
 
-type Transport = (source: PriceSource, path: string) => string;
+export type PriceMode = 'live' | 'snapshot';
 
-// Served by `npm run dev` and `npm run preview`; on a static host this 404s and we move on
-const localProxy: Transport = (source, path) => `${source.proxyPrefix}${path}`;
-
-const PUBLIC_PROXIES: Record<string, Transport> = {
-  allorigins: (source, path) => `https://api.allorigins.win/raw?url=${encodeURIComponent(source.origin + path)}`,
-  'cors.lol': (source, path) => `https://api.cors.lol/?url=${encodeURIComponent(source.origin + path)}`,
-  codetabs: (source, path) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(source.origin + path)}`,
-};
+export const PRICE_MODE: PriceMode = import.meta.env.DEV ? 'live' : 'snapshot';
 
 export class PriceDataUnavailableError extends Error {}
 
-type Attempt = StockDataPoint[] | 'not-found';
+type Attempt = PriceBar[] | 'not-found';
 
 /** Fetch and JSON-parse, ignoring HTTP status: sources report bad tickers in error bodies */
 async function fetchJson(url: string): Promise<unknown> {
@@ -36,86 +31,51 @@ async function fetchJson(url: string): Promise<unknown> {
   }
 }
 
-async function attempt(source: PriceSource, path: string, name: string, transport: Transport): Promise<Attempt> {
+async function attempt(source: PriceSource, path: string): Promise<Attempt> {
   try {
-    const points = source.parse(await fetchJson(transport(source, path)));
-    if (points.length === 0) throw new Error('no price rows');
-    return points;
+    const bars = source.parse(await fetchJson(`${source.proxyPrefix}${path}`));
+    if (bars.length === 0) throw new Error('no price rows');
+    return bars;
   } catch (error) {
     if (error instanceof SymbolNotFoundError) return 'not-found';
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`${source.name} via ${name}: ${reason}`);
+    throw new Error(`${source.name}: ${reason}`);
   }
 }
 
-/** Resolves with the first attempt to succeed; rejects with every failure if none do */
-function firstSuccess(attempts: Promise<Attempt>[]): Promise<Attempt> {
-  return new Promise((resolve, reject) => {
-    const failures: string[] = [];
-    for (const pending of attempts) {
-      pending.then(resolve, (error: Error) => {
-        failures.push(error.message);
-        if (failures.length === attempts.length) reject(failures);
-      });
-    }
-  });
-}
-
-/** Resolves with price points, or null if every path says the ticker doesn't exist */
+/** Resolves with price bars, or null if every path says the ticker doesn't exist */
 async function fetchFromSource(
   source: PriceSource,
   symbol: string,
   period: HistoryPeriod,
   failures: string[]
-): Promise<StockDataPoint[] | null> {
+): Promise<PriceBar[] | null> {
   let notFound = true;
 
   for (const path of source.paths(symbol, period)) {
-    let result: Attempt;
     try {
-      result = await attempt(source, path, 'local proxy', localProxy);
+      const result = await attempt(source, path);
+      if (result !== 'not-found') return result;
     } catch (error) {
       failures.push((error as Error).message);
-      try {
-        // Raced rather than tried in turn so a static host doesn't wait out each dead proxy
-        result = await firstSuccess(
-          Object.entries(PUBLIC_PROXIES).map(([name, transport]) => attempt(source, path, name, transport))
-        );
-      } catch (proxyFailures) {
-        failures.push(...(proxyFailures as string[]));
-        notFound = false;
-        continue;
-      }
+      notFound = false;
     }
-    if (result !== 'not-found') return result;
   }
 
   return notFound ? null : [];
 }
 
-/**
- * Fetch daily price history, oldest first.
- * Throws SymbolNotFoundError if every source rejects the ticker, and
- * PriceDataUnavailableError if no source could be reached.
- */
-export async function fetchStockHistory(
-  symbol: string,
-  period: HistoryPeriod
-): Promise<StockDataPoint[]> {
-  const ticker = normalizeTicker(symbol);
-  if (!ticker) {
-    throw new SymbolNotFoundError(`"${symbol.trim()}" isn't a ticker symbol. ${TICKER_HINT}.`);
-  }
+async function fetchLive(ticker: string, period: HistoryPeriod): Promise<PriceBar[]> {
   const failures: string[] = [];
   const rejectedBy: string[] = [];
   const unreachable: string[] = [];
 
   for (const source of PRICE_SOURCES) {
-    const points = await fetchFromSource(source, ticker, period, failures);
-    if (points === null) {
+    const bars = await fetchFromSource(source, ticker, period, failures);
+    if (bars === null) {
       rejectedBy.push(source.name);
-    } else if (points.length > 0) {
-      return points;
+    } else if (bars.length > 0) {
+      return bars;
     } else {
       unreachable.push(source.name);
     }
@@ -127,15 +87,44 @@ export async function fetchStockHistory(
 
   console.warn(`Price history fetch failed for ${ticker}:\n${failures.join('\n')}`);
   const rejected = rejectedBy.length > 0 ? ` ${rejectedBy.join(' and ')} had no data for it, and` : '';
-  // On the Vite server the local proxy already ran, so the hint only helps static-host visitors
-  const hint = import.meta.env?.PROD
-    ? ' Running the app locally (npm run dev) is the most reliable option, since requests go through its built-in proxy.'
-    : '';
   throw new PriceDataUnavailableError(
     `Couldn't load price history for ${ticker}.${rejected} ${unreachable.join(' and ')} ` +
       `${unreachable.length > 1 ? 'are' : 'is'} unreachable or rate limiting right now. ` +
-      `Wait a minute and try again.${hint}`
+      `Wait a minute and try again.`
   );
+}
+
+async function fetchSnapshot(ticker: string, period: HistoryPeriod): Promise<PriceBar[]> {
+  const snapshot = await loadSnapshotManifest().catch(() => {
+    throw new PriceDataUnavailableError("Couldn't load the price snapshot. Reload the page and try again.");
+  });
+  const entry = findSnapshotTicker(snapshot, ticker);
+  if (!entry) {
+    throw new SymbolNotFoundError(
+      `${ticker} isn't in this site's price snapshot, which covers ${snapshot.tickers.length} tickers through ` +
+        `${formatSnapshotDate(snapshot.asOf)}. Pick one of those, or run Flux locally to forecast any ticker.`
+    );
+  }
+  const from = periodStart(period, new Date(snapshot.asOf));
+  const bars = await loadSnapshotBars(entry.symbol);
+  return bars.filter((bar) => bar.day >= from);
+}
+
+/**
+ * Fetch daily price history, oldest first.
+ * Throws SymbolNotFoundError if the ticker doesn't exist (or isn't in the snapshot), and
+ * PriceDataUnavailableError if no source could be reached.
+ */
+export async function fetchStockHistory(
+  symbol: string,
+  period: HistoryPeriod
+): Promise<StockDataPoint[]> {
+  const ticker = normalizeTicker(symbol);
+  if (!ticker) {
+    throw new SymbolNotFoundError(`"${symbol.trim()}" isn't a ticker symbol. ${TICKER_HINT}.`);
+  }
+  const bars = PRICE_MODE === 'live' ? await fetchLive(ticker, period) : await fetchSnapshot(ticker, period);
+  return bars.map(toDataPoint);
 }
 
 /**

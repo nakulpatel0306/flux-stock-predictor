@@ -1,22 +1,45 @@
-import { TrendingUp } from "lucide-react";
+import { Github } from "lucide-react";
+
+const REPO_URL = "https://github.com/nakulpatel0306/flux-stock-predictor";
+
+export const FluxMark = ({ className = "" }: { className?: string }) => (
+  <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+    <rect width="32" height="32" rx="7" fill="hsl(var(--ink))" />
+    <path
+      d="M6 21.5 11 17l4 3 5-8 6 3.5"
+      fill="none"
+      stroke="hsl(var(--paper))"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="26" cy="15.5" r="2.6" fill="hsl(var(--marker))" />
+  </svg>
+);
 
 const Header = () => {
   return (
-    <header className="border-b border-border bg-gradient-to-r from-background via-card to-background">
-      <div className="container mx-auto px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/20 backdrop-blur-sm border border-primary/30">
-              <TrendingUp className="w-6 h-6 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">
-                flux
-              </h1>
-              <p className="text-sm text-muted-foreground">Next-day forecasts trained in your browser</p>
-            </div>
-          </div>
-        </div>
+    <header className="border-b border-ink/80">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3 sm:px-8">
+        <a href={import.meta.env.BASE_URL} className="flex items-center gap-2.5">
+          <FluxMark className="h-7 w-7" />
+          <span className="font-serif text-[28px] leading-none tracking-tight">flux</span>
+        </a>
+        <nav className="flex items-center gap-5 text-sm">
+          <a href="#method" className="hidden text-muted-foreground transition-colors hover:text-foreground sm:inline">
+            Method
+          </a>
+          <a href="#limits" className="hidden text-muted-foreground transition-colors hover:text-foreground sm:inline">
+            Limits
+          </a>
+          <a
+            href={REPO_URL}
+            className="flex items-center gap-1.5 rounded-full border border-ink/80 px-3 py-1 font-medium transition-colors hover:bg-ink hover:text-paper"
+          >
+            <Github className="h-3.5 w-3.5" />
+            Source
+          </a>
+        </nav>
       </div>
     </header>
   );

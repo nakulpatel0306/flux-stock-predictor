@@ -1,97 +1,111 @@
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer, ReferenceLine, Dot } from "recharts";
-import { Card } from "@/components/ui/card";
-import { TrendingUp, TrendingDown } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type DotProps } from "recharts";
+import type { ChartDataPoint } from "@/types";
 
 interface PriceChartProps {
-  ticker: string;
-  data: Array<{
-    date: string;
-    price: number;
-    signal?: 'buy' | 'sell';
-    volume: number;
-  }>;
+  data: ChartDataPoint[];
 }
 
-const PriceChart = ({ ticker, data }: PriceChartProps) => {
-  const currentPrice = data[data.length - 1]?.price || 0;
-  const previousPrice = data[data.length - 2]?.price || 0;
-  const change = currentPrice - previousPrice;
-  const changePercent = ((change / previousPrice) * 100);
-  const isPositive = change >= 0;
+const SignalDot = ({ cx, cy, payload }: DotProps & { payload?: ChartDataPoint }) => {
+  if (!payload?.signal || cx === undefined || cy === undefined) return null;
+  const buy = payload.signal === "buy";
+  // Buy points up from below the line, sell points down from above it
+  const tip = buy ? cy + 6 : cy - 6;
+  const base = buy ? cy + 14 : cy - 14;
+  return (
+    <path
+      d={`M${cx},${tip} L${cx - 5},${base} L${cx + 5},${base} Z`}
+      fill={buy ? "hsl(var(--bullish))" : "hsl(var(--bearish))"}
+    />
+  );
+};
 
-  const CustomDot = (props: any) => {
-    const { cx, cy, payload } = props;
-    if (!payload?.signal) return null;
-    
-    return (
-      <Dot
-        cx={cx}
-        cy={cy}
-        r={4}
-        fill={payload.signal === 'buy' ? 'hsl(var(--bullish))' : 'hsl(var(--bearish))'}
-        stroke="hsl(var(--background))"
-        strokeWidth={2}
-      />
-    );
-  };
+const ChartTooltip = ({ active, payload }: { active?: boolean; payload?: { payload: ChartDataPoint }[] }) => {
+  const point = payload?.[0]?.payload;
+  if (!active || !point) return null;
+  return (
+    <div className="rounded border border-ink bg-card px-3 py-2 font-mono text-xs shadow-[2px_2px_0_hsl(var(--ink))]">
+      <div className="text-muted-foreground">{point.date}</div>
+      <div className="text-sm font-medium tabular">${point.price.toFixed(2)}</div>
+      {point.signal && (
+        <div className={point.signal === "buy" ? "text-bullish" : "text-bearish"}>
+          {point.signal === "buy" ? "Crossed 2% above" : "Crossed 2% below"} its 5-day average
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PriceChart = ({ data }: PriceChartProps) => {
+  const prices = data.map((d) => d.price);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  // Round gridlines (1, 2 or 5 times a power of ten) about four to a chart, whatever the price level
+  const rough = (max - min || max * 0.05) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= rough) ?? rough;
+  const low = Math.floor(min / step) * step;
+  const high = Math.ceil(max / step) * step;
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
 
   return (
-    <Card className="p-6 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-xl font-bold font-mono">{ticker}</h3>
-            <p className="text-sm text-muted-foreground">Stock Price Chart</p>
-          </div>
-          <div className="text-right">
-            <div className="text-2xl font-bold">${currentPrice.toFixed(2)}</div>
-            <div className={`flex items-center gap-1 text-sm ${isPositive ? 'text-bullish' : 'text-bearish'}`}>
-              {isPositive ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-              {isPositive ? '+' : ''}{change.toFixed(2)} ({changePercent.toFixed(2)}%)
-            </div>
-          </div>
-        </div>
-
-        <div className="h-80">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis 
-                dataKey="date" 
-                axisLine={false}
-                tickLine={false}
-                tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
-              />
-              <YAxis 
-                domain={['dataMin - 5', 'dataMax + 5']}
-                axisLine={false}
-                tickLine={false}
-                tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
-              />
-              <Line
-                type="monotone"
-                dataKey="price"
-                stroke="hsl(var(--primary))"
-                strokeWidth={2}
-                dot={<CustomDot />}
-                activeDot={{ r: 6, fill: 'hsl(var(--primary))' }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 rounded-full bg-bullish"></div>
-            Buy Signal
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 rounded-full bg-bearish"></div>
-            Sell Signal
-          </div>
-        </div>
+    <div className="space-y-3">
+      <div className="h-72 sm:h-80">
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 16, right: 4, left: 0, bottom: 0 }}>
+            <defs>
+              <linearGradient id="price-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="hsl(var(--ink))" stopOpacity={0.14} />
+                <stop offset="100%" stopColor="hsl(var(--ink))" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid stroke="hsl(var(--rule))" strokeDasharray="2 4" vertical={false} />
+            <XAxis
+              dataKey="date"
+              axisLine={{ stroke: "hsl(var(--ink))" }}
+              tickLine={false}
+              minTickGap={36}
+              tick={{ fontSize: 11, fontFamily: "IBM Plex Mono", fill: "hsl(var(--muted-foreground))" }}
+            />
+            <YAxis
+              orientation="right"
+              domain={[low, high]}
+              ticks={ticks}
+              axisLine={false}
+              tickLine={false}
+              width={52}
+              tickFormatter={(value: number) => value.toFixed(step >= 1 ? 0 : 2)}
+              tick={{ fontSize: 11, fontFamily: "IBM Plex Mono", fill: "hsl(var(--muted-foreground))" }}
+            />
+            <Tooltip content={<ChartTooltip />} cursor={{ stroke: "hsl(var(--ink))", strokeDasharray: "3 3" }} />
+            <Area
+              type="linear"
+              dataKey="price"
+              stroke="hsl(var(--ink))"
+              strokeWidth={1.75}
+              fill="url(#price-fill)"
+              dot={<SignalDot />}
+              activeDot={{ r: 4, fill: "hsl(var(--ink))", stroke: "hsl(var(--card))", strokeWidth: 2 }}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
       </div>
-    </Card>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <svg viewBox="0 0 10 8" className="h-2 w-2.5 fill-bullish" aria-hidden="true">
+            <path d="M5 0 10 8H0Z" />
+          </svg>
+          Buy: price crosses 2% above its 5-day average
+        </span>
+        <span className="flex items-center gap-1.5">
+          <svg viewBox="0 0 10 8" className="h-2 w-2.5 fill-bearish" aria-hidden="true">
+            <path d="M5 8 10 0H0Z" />
+          </svg>
+          Sell: crosses 2% below it
+        </span>
+      </div>
+    </div>
   );
 };
 

@@ -13,6 +13,16 @@ export interface StockDataPoint {
   close?: number;
 }
 
+// One trading day as the price sources report it, keyed by its ISO date (YYYY-MM-DD)
+export interface PriceBar {
+  day: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
 // Technical indicators calculated from price data
 export interface TechnicalIndicators {
   prices: number[];

@@ -1,6 +1,4 @@
-import { Card } from "@/components/ui/card";
-import { TrendingUp, Target, Zap, Shield, FlaskConical } from "lucide-react";
-import { MIN_HOLDOUT_SAMPLES } from "@/models";
+import { MIN_HOLDOUT_SAMPLES } from "@/models/dataset";
 import type { PerformanceMetrics as Metrics, PredictionResult } from "@/types";
 
 interface PerformanceMetricsProps {
@@ -8,148 +6,101 @@ interface PerformanceMetricsProps {
   prediction: PredictionResult;
 }
 
+const formatPct = (value: number | null) => (value === null ? "n/a" : `${value}%`);
+
+const Bar = ({ label, value, strong }: { label: string; value: number; strong?: boolean }) => (
+  <div className="grid grid-cols-[7.5rem_1fr_3.5rem] items-center gap-3 sm:grid-cols-[9rem_1fr_3.5rem]">
+    <span className={`text-sm ${strong ? "font-medium" : "text-muted-foreground"}`}>{label}</span>
+    <div className="relative h-5 bg-secondary">
+      <div className={`absolute inset-y-0 left-0 ${strong ? "bg-ink" : "bg-ink/30"}`} style={{ width: `${value}%` }} />
+      {/* Coin-flip reference */}
+      <div className="absolute -inset-y-1 left-1/2 w-px bg-ink/50" />
+    </div>
+    <span className="text-right font-mono text-sm font-medium tabular">{value}%</span>
+  </div>
+);
+
 const PerformanceMetrics = ({ metrics, prediction }: PerformanceMetricsProps) => {
   const { holdout } = prediction;
   const measured = holdout !== null && holdout.samples >= MIN_HOLDOUT_SAMPLES ? holdout : null;
+  const edge = measured ? Math.round((measured.accuracy - measured.baselineAccuracy) * 10) / 10 : 0;
 
-  const getMetricColor = (value: number, thresholds: { good: number; bad: number }) => {
-    if (value >= thresholds.good) return 'text-bullish';
-    if (value <= thresholds.bad) return 'text-bearish';
-    return 'text-neutral';
-  };
-
-  const formatPct = (value: number | null) => (value === null ? 'n/a' : `${value}%`);
-
-  const holdoutStats = measured
-    ? [
-        { label: 'Accuracy', value: formatPct(measured.accuracy), hint: 'Direction calls that were right' },
-        { label: 'Precision', value: formatPct(measured.precision), hint: '"Up" calls that were right' },
-        { label: 'Recall', value: formatPct(measured.recall), hint: 'Up days the models called' },
-        { label: 'Always-up baseline', value: formatPct(measured.baselineAccuracy), hint: 'Accuracy of always guessing "up"' },
-      ]
-    : [];
+  const risk = [
+    { label: "Sharpe ratio", value: metrics.sharpeRatio.toFixed(2), hint: "Annualized, risk-adjusted" },
+    { label: "CAGR", value: `${metrics.cagr}%`, hint: "Growth rate, annualized" },
+    { label: "Max drawdown", value: `-${metrics.maxDrawdown}%`, hint: "Worst peak to trough" },
+    { label: "Up days", value: `${metrics.winRate}%`, hint: "Sessions that closed higher" },
+    {
+      label: "Avg daily return",
+      value: `${metrics.avgReturn >= 0 ? "+" : ""}${metrics.avgReturn}%`,
+      hint: "Mean close-to-close move",
+    },
+    { label: "Trades", value: String(metrics.totalTrades), hint: "5-day average crossover, long only" },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Key Performance Indicators */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-4 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-bullish/20">
-              <Target className="w-5 h-5 text-bullish" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Holdout Accuracy</p>
-              <p className={`text-2xl font-bold ${measured ? getMetricColor(measured.accuracy - measured.baselineAccuracy, { good: 5, bad: 0 }) : 'text-muted-foreground'}`}>
-                {measured ? `${measured.accuracy}%` : 'n/a'}
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/20">
-              <TrendingUp className="w-5 h-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Up Days</p>
-              <p className={`text-2xl font-bold ${getMetricColor(metrics.winRate, { good: 60, bad: 40 })}`}>
-                {metrics.winRate}%
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-neutral/20">
-              <Zap className="w-5 h-5 text-neutral" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Sharpe Ratio</p>
-              <p className={`text-2xl font-bold ${getMetricColor(metrics.sharpeRatio, { good: 1.5, bad: 0.5 })}`}>
-                {metrics.sharpeRatio.toFixed(2)}
-              </p>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Holdout Evaluation */}
-      <Card className="p-6 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-        <div className="space-y-4">
-          <div className="flex items-center gap-2">
-            <FlaskConical className="w-5 h-5 text-primary" />
-            <h3 className="text-lg font-semibold">Holdout Results</h3>
-          </div>
-
-          {measured ? (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {holdoutStats.map((stat) => (
-                  <div key={stat.label} className="text-center p-3 rounded-lg bg-muted/20 border border-border/30">
-                    <div className="text-sm text-muted-foreground">{stat.label}</div>
-                    <div className="text-lg font-bold text-foreground">{stat.value}</div>
-                    <div className="text-xs text-muted-foreground">{stat.hint}</div>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                The models trained on the {measured.trainSamples} earlier days, then predicted the direction of each of
-                the {measured.samples} most recent days without seeing them. Beating the always-up baseline is the bar
-                that matters; on this little data, a few points either way is noise.
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {holdout
-                ? `Only ${holdout.samples} recent days could be held out for testing, too few for a meaningful accuracy (at least ${MIN_HOLDOUT_SAMPLES} needed). Choose 6M or 1Y to see holdout results.`
-                : 'This timeframe has too little history to train the models, so there is nothing to evaluate. Choose 6M or 1Y to see holdout results.'}
-            </p>
+    <div className="grid gap-10 lg:grid-cols-2 lg:gap-14">
+      <section>
+        <div className="flex items-baseline justify-between border-b border-ink pb-2">
+          <h3 className="font-serif text-3xl">Holdout test</h3>
+          {measured && (
+            <span className="font-mono text-xs text-muted-foreground">
+              {measured.samples} unseen days
+            </span>
           )}
         </div>
-      </Card>
 
-      {/* Additional Metrics */}
-      <Card className="p-6 bg-gradient-to-br from-card to-secondary/10 border-border/50">
-        <div className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Shield className="w-5 h-5 text-primary" />
-            <h3 className="text-lg font-semibold">Risk & Return Metrics</h3>
+        {measured ? (
+          <div className="mt-5 space-y-5">
+            <div className="space-y-2.5">
+              <Bar label="Flux's models" value={measured.accuracy} strong />
+              <Bar label="Always guess up" value={measured.baselineAccuracy} />
+            </div>
+            <p className="text-sm leading-relaxed">
+              <span className={`font-medium ${edge > 0 ? "text-bullish" : edge < 0 ? "text-bearish" : ""}`}>
+                {edge > 0 ? `${edge} points better` : edge < 0 ? `${-edge} points worse` : "Level"}
+              </span>{" "}
+              than always guessing up. The models trained on the {measured.trainSamples} earlier days, then called each of
+              the {measured.samples} most recent days without seeing them. On this little data a few points either way is
+              noise, not skill.
+            </p>
+            <dl className="grid grid-cols-2 gap-px border border-rule bg-rule">
+              <div className="bg-card p-3">
+                <dt className="eyebrow">Precision</dt>
+                <dd className="mt-1 font-mono text-lg font-medium tabular">{formatPct(measured.precision)}</dd>
+                <dd className="text-xs text-muted-foreground">"Up" calls that were right</dd>
+              </div>
+              <div className="bg-card p-3">
+                <dt className="eyebrow">Recall</dt>
+                <dd className="mt-1 font-mono text-lg font-medium tabular">{formatPct(measured.recall)}</dd>
+                <dd className="text-xs text-muted-foreground">Up days the models called</dd>
+              </div>
+            </dl>
           </div>
-          
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="text-center p-3 rounded-lg bg-muted/20 border border-border/30">
-              <div className="text-sm text-muted-foreground">CAGR</div>
-              <div className={`text-lg font-bold ${getMetricColor(metrics.cagr, { good: 15, bad: 5 })}`}>
-                {metrics.cagr}%
-              </div>
-            </div>
-            
-            <div className="text-center p-3 rounded-lg bg-muted/20 border border-border/30">
-              <div className="text-sm text-muted-foreground">Max Drawdown</div>
-              <div className={`text-lg font-bold ${getMetricColor(-metrics.maxDrawdown, { good: -10, bad: -25 })}`}>
-                -{metrics.maxDrawdown}%
-              </div>
-            </div>
-            
-            <div className="text-center p-3 rounded-lg bg-muted/20 border border-border/30">
-              <div className="text-sm text-muted-foreground">Avg Daily Return</div>
-              <div className={`text-lg font-bold ${getMetricColor(metrics.avgReturn, { good: 2, bad: 0 })}`}>
-                {metrics.avgReturn >= 0 ? '+' : ''}{metrics.avgReturn}%
-              </div>
-            </div>
-            
-            <div className="text-center p-3 rounded-lg bg-muted/20 border border-border/30">
-              <div className="text-sm text-muted-foreground">Total Trades</div>
-              <div className="text-lg font-bold text-foreground">
-                {metrics.totalTrades}
-              </div>
-            </div>
-          </div>
+        ) : (
+          <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
+            {holdout
+              ? `Only ${holdout.samples} recent days could be held out for testing, too few for a meaningful accuracy (at least ${MIN_HOLDOUT_SAMPLES} needed). Choose 6M or 1Y to see holdout results.`
+              : "This timeframe has too little history to train the models, so there is nothing to evaluate. Choose 6M or 1Y to see holdout results."}
+          </p>
+        )}
+      </section>
+
+      <section>
+        <div className="border-b border-ink pb-2">
+          <h3 className="font-serif text-3xl">Risk &amp; return</h3>
         </div>
-      </Card>
+        <dl className="mt-5 grid grid-cols-2 gap-px border border-rule bg-rule sm:grid-cols-3">
+          {risk.map((stat) => (
+            <div key={stat.label} className="bg-card p-3">
+              <dt className="eyebrow">{stat.label}</dt>
+              <dd className="mt-1 font-mono text-lg font-medium tabular">{stat.value}</dd>
+              <dd className="text-xs text-muted-foreground">{stat.hint}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-3 text-xs text-muted-foreground">For the period shown, from daily closes.</p>
+      </section>
     </div>
   );
 };

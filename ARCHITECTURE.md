@@ -7,6 +7,8 @@ src/
 ├── components/          # React UI components
 │   ├── ui/             # shadcn/ui component library
 │   ├── Header.tsx      # App header component
+│   ├── TickerTape.tsx  # Scrolling last closes of the snapshot tickers
+│   ├── Method.tsx      # How a forecast is made, beside the form
 │   ├── StockInput.tsx  # Stock ticker input form
 │   ├── PriceChart.tsx  # Price visualization chart
 │   ├── PredictionPanel.tsx # ML prediction display
@@ -26,9 +28,14 @@ src/
 │
 ├── services/           # Business logic services
 │   ├── price-sources.ts         # Nasdaq and Yahoo endpoints and parsers
-│   ├── stock-data.service.ts    # Source and proxy fallbacks
+│   ├── stock-data.service.ts    # Live prices via the dev proxy, or the snapshot in production
+│   ├── price-snapshot.ts        # Reads the static price snapshot
 │   ├── ticker.ts                # Ticker validation and per-source symbol formats
-│   └── ml.service.ts            # ML prediction orchestrator
+│   ├── ml.service.ts            # ML prediction orchestrator
+│   └── forecast.service.ts      # Runs ml.service in a Web Worker
+│
+├── workers/
+│   └── forecast.worker.ts       # Trains the ensemble off the main thread, on the CPU backend
 │
 ├── types/              # TypeScript type definitions
 │   └── index.ts        # All shared types/interfaces
@@ -88,9 +95,11 @@ Ticker validation and per-source symbol format (BRK.B → Nasdaq "BRK.B", Yahoo 
     ↓
 Stock Data Service (fetchStockHistory)
     ↓
-Nasdaq API (Yahoo Finance fallback) → Historical Prices & Volumes
+Dev: Nasdaq API (Yahoo Finance fallback) via the Vite proxy
+Production: public/snapshot/<ticker>.json, cut to the timeframe
+    → Historical Prices & Volumes
     ↓
-ML Service (predictStock)
+Forecast Service → Web Worker (CPU backend) → ML Service (predictStock)
     ↓
 Samples → time-ordered train / holdout split
     ↓
@@ -127,4 +136,5 @@ UI Display (Chart + Prediction + Holdout Results + Risk Stats)
 - Models train on demand for each prediction, in the browser
 - Holdout results are the only accuracy figures shown; nothing is estimated or simulated
 - Fallback to a rule-based indicator score when there is too little data or every model fails
-- Price data: each source (Nasdaq, then Yahoo) is tried through the Vite proxy, then raced across public CORS proxies; a clear error is shown if all fail
+- Price data: in dev, each source (Nasdaq, then Yahoo) is tried through the Vite proxy, with a clear error if both fail. A production build has no proxy, so it reads the snapshot that `scripts/snapshot.ts` (`bun run snapshot`) writes to `public/snapshot`; tickers outside it get an error naming the snapshot's coverage
+- Base path: `vite.config.ts` reads `BASE_PATH`, which the Pages workflow sets to `/flux-stock-predictor/`, and the router uses the same base

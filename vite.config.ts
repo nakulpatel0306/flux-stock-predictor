@@ -32,15 +32,16 @@ const priceProxy: Record<string, ProxyOptions> = {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+  // GitHub Pages serves the app from /<repo>/, set by the Pages workflow
+  base: process.env.BASE_PATH ?? "/",
   server: {
     host: "::",
     port: 8080,
     proxy: priceProxy,
   },
-  // `vite preview` serves the production build with the same proxy
+  // `vite preview` serves the production build, which reads the price snapshot instead
   preview: {
     port: 8080,
-    proxy: priceProxy,
   },
   plugins: [
     react(),
